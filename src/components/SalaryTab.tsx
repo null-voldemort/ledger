@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   ChevronLeft,
+  FileText,
   ChevronRight,
   Clock,
   Paperclip,
@@ -35,6 +36,7 @@ import {
 import { CameraCaptureModal } from './CameraCaptureModal';
 import { ComboInput } from './ComboInput';
 import { ScrollLock } from './ScrollLock';
+import { PaymentSlipModal } from './PaymentSlipModal';
 
 interface Props {
   employees: Employee[];
@@ -106,6 +108,7 @@ export const SalaryTab: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [slipForId, setSlipForId] = useState<string | null>(null);
   const [confirmDeleteAdvId, setConfirmDeleteAdvId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -715,6 +718,14 @@ export const SalaryTab: React.FC<Props> = ({
                                     <Paperclip className="w-3 h-3" /> Slip
                                   </a>
                                 )}
+                                <button
+                                  type="button"
+                                  onClick={() => setSlipForId(payment.id)}
+                                  className="text-brand-700 hover:underline inline-flex items-center gap-0.5 font-semibold"
+                                  title="View, print or download the payment slip"
+                                >
+                                  <FileText className="w-3 h-3" /> {payment.slipNo || 'Payment slip'}
+                                </button>
                                 {isAdmin && (
                                   confirmDeleteId === payment.id ? (
                                     <span className="inline-flex items-center gap-1">
@@ -774,6 +785,8 @@ export const SalaryTab: React.FC<Props> = ({
           </div>
         )}
       </section>
+
+      {slipForId && <PaymentSlipModal salaryPaymentId={slipForId} onClose={() => setSlipForId(null)} onToast={onToast} />}
 
       {payTarget && payTargetRow && (
         <div className="no-print fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-6 bg-slate-950/60 backdrop-blur-sm">

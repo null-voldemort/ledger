@@ -5,6 +5,7 @@ import {
   Building2,
   Calendar,
   Edit3,
+  FileText,
   Mail,
   Paperclip,
   Phone,
@@ -23,6 +24,7 @@ import type {
 import { formatBDT } from '../utils/money';
 import { formatShortDate } from '../utils/ledger';
 import { ScrollLock } from './ScrollLock';
+import { PaymentSlipModal } from './PaymentSlipModal';
 import { loadTransactions, type TransactionPage } from '../utils/cloud';
 
 interface Props {
@@ -51,6 +53,7 @@ export const EmployeeProfileModal: React.FC<Props> = ({
   onOpenTxId,
 }) => {
   const [tab, setTab] = useState<'vouchers' | 'salaries' | 'loans'>('vouchers');
+  const [slipForId, setSlipForId] = useState<string | null>(null);
 
   const [linkedTxPage, setLinkedTxPage] = useState<TransactionPage | null>(null);
   const [linkedTxLoading, setLinkedTxLoading] = useState(false);
@@ -368,6 +371,14 @@ export const EmployeeProfileModal: React.FC<Props> = ({
                                 <Paperclip className="w-3 h-3" /> Slip
                               </a>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setSlipForId(s.id)}
+                              className="font-sans font-semibold text-brand-700 hover:underline inline-flex items-center gap-0.5"
+                              title="View, print or download the payment slip"
+                            >
+                              <FileText className="w-3 h-3" /> {s.slipNo || 'Payment slip'}
+                            </button>
                           </div>
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-slate-600">
@@ -498,6 +509,7 @@ export const EmployeeProfileModal: React.FC<Props> = ({
 
         </div>
       </div>
+      {slipForId && <PaymentSlipModal salaryPaymentId={slipForId} onClose={() => setSlipForId(null)} />}
     </div>
   );
 };

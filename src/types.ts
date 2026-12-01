@@ -208,6 +208,59 @@ export interface SalaryPayment {
   paidById: string;
   paidByName: string;
   createdAt: string;
+  /** Number of the payment slip generated for this payment (empty until generated). */
+  slipNo?: string;
+}
+
+/** Frozen copy of everything printed on a payment slip. */
+export interface PaymentSlipData {
+  employee: {
+    id: string;
+    code: string;
+    name: string;
+    role: string;
+    department: string;
+    branch: string;
+    phone: string;
+    joinedDate: string;
+  };
+  monthKey: string;
+  paidDate: string;
+  paymentMethod: string;
+  referenceNo: string;
+  voucherNo: string;
+  head: string;
+  department: string;
+  fundSourceName: string;
+  notes: string;
+  baseSalaryPaisa: number;
+  bonusPaisa: number;
+  loanDeductionPaisa: number;
+  advanceDeductionPaisa: number;
+  otherDeductionPaisa: number;
+  netPaidPaisa: number;
+  /** 1 for the first payment of the month, 2 for the second, ... */
+  installmentNo: number;
+  monthPaidToDatePaisa: number;
+  balanceAfterPaisa: number;
+  paidByName: string;
+}
+
+export interface PaymentSlip {
+  id: string;
+  salaryPaymentId: string;
+  slipNo: string;
+  employeeId: string;
+  monthKey: string;
+  status: 'issued' | 'void';
+  revision: number;
+  contentSha: string;
+  issuedByName: string;
+  createdAt: string;
+  updatedAt: string;
+  voidedAt: string;
+  voidReason: string;
+  data: PaymentSlipData;
 }
 
 export interface LoanRepayment {

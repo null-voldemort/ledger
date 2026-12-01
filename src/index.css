@@ -86,6 +86,8 @@
 }
 
 #print-root { display: none; }
+.slip-sheet { width: 148mm; min-height: 210mm; box-sizing: border-box; }
+@media print { #print-root .slip-sheet { box-shadow: none !important; margin: 0 auto !important; break-inside: avoid; min-height: 0 !important; height: 209mm; overflow: hidden; } }
 
  
 @keyframes log-modal-fade-in { from { opacity: 0; } to { opacity: 1; } }

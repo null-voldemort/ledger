@@ -17,6 +17,7 @@ import type {
   RentItem,
   RentPayment,
   SalaryPayment,
+  PaymentSlip,
   SecurityEvent,
   TxCategoryGroup,
   UserRole,
@@ -302,6 +303,10 @@ export async function paySalary(payload: {
   receipt?: { name: string; data: string };
 }): Promise<{ payment: SalaryPayment }> {
   return authFetch('/api/salaries/pay', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function loadPaymentSlip(salaryPaymentId: string): Promise<PaymentSlip> {
+  return authFetch(`/api/salaries/${encodeURIComponent(salaryPaymentId)}/slip`);
 }
 
 export async function deleteSalaryPayment(id: string): Promise<void> {

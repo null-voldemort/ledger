@@ -41,6 +41,8 @@ import type {
   ThemeMode,
   Employee,
   SalaryPayment,
+  PaymentSlip,
+  PaymentSlipData,
   EmployeeLoan,
   LoanRepayment,
   FundSource,
@@ -288,6 +290,7 @@ class LedgerDatabase extends EventEmitter {
     this.seedDefaultHeads();
     this.seedDefaultDepartments();
     this.seedDefaultFundSources();
+    this.backfillPaymentSlips();
   }
 
   private createSchema() {
@@ -467,6 +470,24 @@ class LedgerDatabase extends EventEmitter {
       );
       CREATE INDEX IF NOT EXISTS idx_sal_month ON salary_payments(month_key DESC);
       CREATE INDEX IF NOT EXISTS idx_sal_emp_month ON salary_payments(employee_id, month_key);
+
+      CREATE TABLE IF NOT EXISTS payment_slips (
+        id TEXT PRIMARY KEY,
+        salary_payment_id TEXT UNIQUE NOT NULL,
+        slip_no TEXT UNIQUE NOT NULL,
+        employee_id TEXT NOT NULL,
+        month_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'issued',
+        revision INTEGER NOT NULL DEFAULT 1,
+        snapshot_json TEXT NOT NULL,
+        content_sha TEXT NOT NULL,
+        issued_by_name TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        voided_at TEXT DEFAULT '',
+        void_reason TEXT DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_slip_emp ON payment_slips(employee_id, month_key);
 
       CREATE TABLE IF NOT EXISTS employee_loans (
         id TEXT PRIMARY KEY,
@@ -3004,6 +3025,7 @@ class LedgerDatabase extends EventEmitter {
           `UPDATE salary_payments SET paid_date = ?, payment_method = ?, reference_no = ?, department = ?, head = ?, fund_source_id = ?, notes = ?, receipt_sha = ?, receipt_name = ?, receipt_type = ? WHERE id = ?`,
           [input.txDate, input.paymentMethod, input.referenceNo, input.department, input.head, input.fundSourceId, input.notes, receipt?.sha256 || salary.receipt_sha || '', receipt?.name || salary.receipt_name || '', receipt?.type || salary.receipt_type || '', salary.id],
         );
+        this.upsertPaymentSlipInsideTx(String(salary.id));
       } else if (linkedGroup === 'salary_advance') {
         const advance = this.sqlite.get<any>('SELECT * FROM employee_advances WHERE linked_tx_id = ?', [id]);
         if (!advance) throw new Error('The linked salary advance record could not be found.');
@@ -3563,6 +3585,9 @@ class LedgerDatabase extends EventEmitter {
       if (nextName !== prev.name) {
         this.sqlite.run('UPDATE transactions SET employee_name = ? WHERE employee_id = ?', [nextName, id]);
         this.sqlite.run('UPDATE salary_payments SET employee_name = ? WHERE employee_id = ?', [nextName, id]);
+        for (const s of this.sqlite.all<{ id: string }>('SELECT id FROM salary_payments WHERE employee_id = ?', [id])) {
+          this.upsertPaymentSlipInsideTx(String(s.id));
+        }
         this.sqlite.run('UPDATE employee_loans SET employee_name = ? WHERE employee_id = ?', [nextName, id]);
       }
       this.logActivity(actor.displayName, 'employee_updated', prev.code, patch.branch ?? prev.branch, 0, nextName);
@@ -3602,15 +3627,171 @@ class LedgerDatabase extends EventEmitter {
       paidById: String(r.paid_by_id),
       paidByName: String(r.resolved_paid_by_name || r.paid_by_name),
       createdAt: String(r.created_at),
+      slipNo: String(r.slip_no || ''),
     };
   }
 
+  // ---------------------------------------------------------------------------------------
+  // Payment slips: one per salary payment, generated automatically and stored in the database.
+  // ---------------------------------------------------------------------------------------
+
+  private buildSlipData(sal: any): PaymentSlipData {
+    const emp = this.getEmployeeById(String(sal.employee_id));
+    const fund = sal.fund_source_id
+      ? this.sqlite.get<any>('SELECT name FROM fund_sources WHERE id = ?', [String(sal.fund_source_id)])
+      : undefined;
+    const monthRows = this.sqlite.all<any>(
+      'SELECT * FROM salary_payments WHERE employee_id = ? AND month_key = ? ORDER BY created_at ASC, id ASC',
+      [sal.employee_id, sal.month_key],
+    );
+    const at = monthRows.findIndex((r) => r.id === sal.id);
+    const upTo = at >= 0 ? monthRows.slice(0, at + 1) : [sal];
+    const sum = (key: string) => upTo.reduce((s, r) => s + Number(r[key] || 0), 0);
+    const advancesForMonth = Number(this.sqlite.scalar(
+      'SELECT COALESCE(SUM(principal_paisa), 0) FROM employee_advances WHERE employee_id = ? AND month_key = ?',
+      [sal.employee_id, sal.month_key],
+    ) || 0);
+    const paidToDate = sum('net_paid_paisa');
+    const balanceAfter = Math.max(
+      0,
+      Number(sal.base_salary_paisa || 0) + sum('bonus_paisa') - sum('other_deduction_paisa') - advancesForMonth - paidToDate,
+    );
+    return {
+      employee: {
+        id: String(sal.employee_id),
+        code: emp?.code || '',
+        name: String(sal.employee_name),
+        role: emp?.role || '',
+        department: emp?.department || '',
+        branch: emp?.branch || '',
+        phone: emp?.phone || '',
+        joinedDate: emp?.joinedDate || '',
+      },
+      monthKey: String(sal.month_key),
+      paidDate: String(sal.paid_date),
+      paymentMethod: String(sal.payment_method || ''),
+      referenceNo: String(sal.reference_no || ''),
+      voucherNo: String(sal.linked_voucher_no || ''),
+      head: String(sal.head || ''),
+      department: String(sal.department || sal.head || ''),
+      fundSourceName: String(fund?.name || ''),
+      notes: String(sal.notes || ''),
+      baseSalaryPaisa: Number(sal.base_salary_paisa || 0),
+      bonusPaisa: Number(sal.bonus_paisa || 0),
+      loanDeductionPaisa: Number(sal.loan_deduction_paisa || 0),
+      advanceDeductionPaisa: Number(sal.advance_deduction_paisa || 0),
+      otherDeductionPaisa: Number(sal.other_deduction_paisa || 0),
+      netPaidPaisa: Number(sal.net_paid_paisa || 0),
+      installmentNo: at >= 0 ? at + 1 : 1,
+      monthPaidToDatePaisa: paidToDate,
+      balanceAfterPaisa: balanceAfter,
+      paidByName: String(sal.paid_by_name || ''),
+    };
+  }
+
+  private nextSlipNo(monthKey: string): string {
+    const prefix = `PS-${monthKey.replace('-', '')}-`;
+    const rows = this.sqlite.all<{ slip_no: string }>('SELECT slip_no FROM payment_slips WHERE slip_no LIKE ?', [`${prefix}%`]);
+    let max = 0;
+    for (const r of rows) {
+      const n = parseInt(String(r.slip_no).slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > max) max = n;
+    }
+    return `${prefix}${String(max + 1).padStart(4, '0')}`;
+  }
+
+  /** Creates the slip for a salary payment, or refreshes its content if the payment changed. Call inside a transaction. */
+  private upsertPaymentSlipInsideTx(salaryPaymentId: string, issuedByName = ''): string | null {
+    const sal = this.sqlite.get<any>('SELECT * FROM salary_payments WHERE id = ?', [salaryPaymentId]);
+    if (!sal) return null;
+    const json = JSON.stringify(this.buildSlipData(sal));
+    const sha = crypto.createHash('sha256').update(json).digest('hex');
+    const now = new Date().toISOString();
+    const existing = this.sqlite.get<any>('SELECT * FROM payment_slips WHERE salary_payment_id = ?', [salaryPaymentId]);
+    if (existing) {
+      if (existing.content_sha === sha && existing.status === 'issued') return String(existing.id);
+      this.sqlite.run(
+        "UPDATE payment_slips SET snapshot_json = ?, content_sha = ?, revision = revision + 1, status = 'issued', voided_at = '', void_reason = '', updated_at = ? WHERE id = ?",
+        [json, sha, now, existing.id],
+      );
+      return String(existing.id);
+    }
+    const id = crypto.randomUUID();
+    this.sqlite.run(
+      `INSERT INTO payment_slips (id, salary_payment_id, slip_no, employee_id, month_key, status, revision, snapshot_json, content_sha, issued_by_name, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'issued', 1, ?, ?, ?, ?, ?)`,
+      [id, salaryPaymentId, this.nextSlipNo(String(sal.month_key)), sal.employee_id, sal.month_key, json, sha, issuedByName || String(sal.paid_by_name || ''), String(sal.created_at || now), now],
+    );
+    return id;
+  }
+
+  /** Re-generates the slips of every payment of one employee/month (used after an edit or delete changes the running totals). */
+  private refreshMonthSlipsInsideTx(employeeId: string, monthKey: string) {
+    const rows = this.sqlite.all<{ id: string }>(
+      'SELECT id FROM salary_payments WHERE employee_id = ? AND month_key = ?',
+      [employeeId, monthKey],
+    );
+    for (const r of rows) this.upsertPaymentSlipInsideTx(String(r.id));
+  }
+
+  /** Makes sure every salary payment has a slip. Cheap no-op when nothing is missing. Never throws. */
+  private backfillPaymentSlips() {
+    try {
+      const missing = this.sqlite.all<{ id: string }>(
+        `SELECT sp.id FROM salary_payments sp
+         WHERE NOT EXISTS (SELECT 1 FROM payment_slips ps WHERE ps.salary_payment_id = sp.id)
+         ORDER BY sp.month_key ASC, sp.created_at ASC, sp.id ASC`,
+      );
+      if (!missing.length) return;
+      this.transaction(() => {
+        for (const m of missing) this.upsertPaymentSlipInsideTx(String(m.id));
+      });
+    } catch (err) {
+      console.error('[Pace IT Ledger] Could not generate payment slips:', err);
+    }
+  }
+
+  private mapSlipRow(r: any): PaymentSlip {
+    return {
+      id: String(r.id),
+      salaryPaymentId: String(r.salary_payment_id),
+      slipNo: String(r.slip_no),
+      employeeId: String(r.employee_id),
+      monthKey: String(r.month_key),
+      status: r.status === 'void' ? 'void' : 'issued',
+      revision: Number(r.revision || 1),
+      contentSha: String(r.content_sha || ''),
+      issuedByName: String(r.issued_by_name || ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      voidedAt: String(r.voided_at || ''),
+      voidReason: String(r.void_reason || ''),
+      data: JSON.parse(String(r.snapshot_json)) as PaymentSlipData,
+    };
+  }
+
+  getPaymentSlipForSalary(salaryPaymentId: string, actor?: AppUser): PaymentSlip {
+    if (!this.sqlite.get<any>('SELECT 1 AS ok FROM salary_payments WHERE id = ?', [salaryPaymentId])) {
+      throw new Error('Salary payment record not found.');
+    }
+    let row = this.sqlite.get<any>('SELECT * FROM payment_slips WHERE salary_payment_id = ?', [salaryPaymentId]);
+    if (!row) {
+      this.transaction(() => { this.upsertPaymentSlipInsideTx(salaryPaymentId, actor?.displayName || ''); });
+      row = this.sqlite.get<any>('SELECT * FROM payment_slips WHERE salary_payment_id = ?', [salaryPaymentId]);
+    }
+    if (!row) throw new Error('Payment slip could not be generated.');
+    return this.mapSlipRow(row);
+  }
+
   getSalaryPayments(monthKey?: string): SalaryPayment[] {
+    // Payments created outside the normal pay flow (Excel import, restored backups) get their slip here.
+    this.backfillPaymentSlips();
     if (monthKey && /^\d{4}-\d{2}$/.test(monthKey)) {
       return this.sqlite
         .all<any>(
-          `SELECT sp.*, COALESCE(u.display_name, sp.paid_by_name) AS resolved_paid_by_name
+          `SELECT sp.*, COALESCE(u.display_name, sp.paid_by_name) AS resolved_paid_by_name, ps.slip_no AS slip_no
            FROM salary_payments sp LEFT JOIN users u ON u.id = sp.paid_by_id
+           LEFT JOIN payment_slips ps ON ps.salary_payment_id = sp.id
            WHERE sp.month_key = ? ORDER BY sp.paid_date DESC, sp.created_at DESC`,
           [monthKey],
         )
@@ -3618,8 +3799,9 @@ class LedgerDatabase extends EventEmitter {
     }
     return this.sqlite
       .all<any>(
-        `SELECT sp.*, COALESCE(u.display_name, sp.paid_by_name) AS resolved_paid_by_name
+        `SELECT sp.*, COALESCE(u.display_name, sp.paid_by_name) AS resolved_paid_by_name, ps.slip_no AS slip_no
          FROM salary_payments sp LEFT JOIN users u ON u.id = sp.paid_by_id
+         LEFT JOIN payment_slips ps ON ps.salary_payment_id = sp.id
          ORDER BY sp.month_key DESC, sp.paid_date DESC, sp.created_at DESC`,
       )
       .map((r) => this.mapSalaryRow(r));
@@ -3772,7 +3954,11 @@ class LedgerDatabase extends EventEmitter {
       );
 
       this.logActivity(actor.displayName, 'salary_paid', slipRef, emp.name, netPaidPaisa, `${input.monthKey} salary paid`);
-      const payment = this.mapSalaryRow(this.sqlite.get<any>('SELECT * FROM salary_payments WHERE id = ?', [salId])!);
+      this.upsertPaymentSlipInsideTx(salId, actor.displayName);
+      const payment = this.mapSalaryRow(this.sqlite.get<any>(
+        'SELECT sp.*, ps.slip_no AS slip_no FROM salary_payments sp LEFT JOIN payment_slips ps ON ps.salary_payment_id = sp.id WHERE sp.id = ?',
+        [salId],
+      )!);
       return { payment };
     });
 
@@ -3827,6 +4013,13 @@ class LedgerDatabase extends EventEmitter {
       }
 
       this.sqlite.run('DELETE FROM salary_payments WHERE id = ?', [id]);
+      // Keep the slip as a voided record for audit, and re-number the running totals on the month's other slips.
+      const voidedAt = new Date().toISOString();
+      this.sqlite.run(
+        "UPDATE payment_slips SET status = 'void', voided_at = ?, void_reason = ?, updated_at = ? WHERE salary_payment_id = ?",
+        [voidedAt, `Salary payment deleted by ${actor.displayName}`, voidedAt, id],
+      );
+      this.refreshMonthSlipsInsideTx(String(sal.employee_id), String(sal.month_key));
       this.logActivity(actor.displayName, 'salary_deleted', String(sal.reference_no || sal.month_key), String(sal.employee_name), Number(sal.net_paid_paisa || 0), `Deleted ${sal.month_key} salary payment`);
     });
 
@@ -4656,7 +4849,7 @@ class LedgerDatabase extends EventEmitter {
   async *streamFullBackupJson(batchSize = 200): AsyncGenerator<string> {
     const tableNames = [
       'departments', 'ledger_heads', 'fund_sources', 'employees', 'transactions',
-      'salary_payments', 'employee_advances', 'salary_advance_repayments', 'employee_loans',
+      'salary_payments', 'payment_slips', 'employee_advances', 'salary_advance_repayments', 'employee_loans',
       'loan_repayments', 'rent_items', 'rent_payments', 'period_locks', 'ledger_audit',
       'receipt_files', 'activity', 'settings',
     ];
@@ -4727,6 +4920,7 @@ class LedgerDatabase extends EventEmitter {
       'employees',
       'transactions',
       'salary_payments',
+      'payment_slips',
       'employee_advances',
       'salary_advance_repayments',
       'employee_loans',
@@ -4874,6 +5068,7 @@ class LedgerDatabase extends EventEmitter {
         'employees',
         'transactions',
         'salary_payments',
+        'payment_slips',
         'employee_advances',
         'salary_advance_repayments',
         'employee_loans',
@@ -4918,6 +5113,7 @@ class LedgerDatabase extends EventEmitter {
       this.logSecurity('restore', { username: actor.username, detail: 'Full ledger backup restored' });
       this.logActivity(actor.displayName, 'backup_restored', '', '', 0, 'Restored full ledger backup');
     });
+    this.backfillPaymentSlips();
     this.notify('transactions');
     this.notify('locks');
     this.notify('heads');
@@ -4937,6 +5133,7 @@ class LedgerDatabase extends EventEmitter {
         'receipt_files',
         'employees',
         'salary_payments',
+        'payment_slips',
         'employee_advances',
         'salary_advance_repayments',
         'employee_loans',

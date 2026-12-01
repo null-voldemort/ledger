@@ -851,6 +851,15 @@ router.post('/salaries/pay', authMiddleware, editorMiddleware, (req: Authenticat
   }
 });
 
+router.get('/salaries/:id/slip', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    return res.json(db.getPaymentSlipForSalary(req.params.id, req.user!));
+  } catch (err: any) {
+    const msg = publicError(err, 'Could not load payment slip.');
+    return res.status(/not found/i.test(msg) ? 404 : 400).json({ error: msg });
+  }
+});
+
 router.delete('/salaries/:id', authMiddleware, adminMiddleware, (req: AuthenticatedRequest, res: Response) => {
   try {
     db.deleteSalaryPayment(req.params.id, req.user!);
