@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -33,6 +33,7 @@ import { DateRangeButton, dateRangeLabel } from './DateRangeButton';
 import { FilterSelect, type FilterOption } from './FilterSelect';
 
 interface Props {
+  refreshKey?: number;
   transactions: LedgerTransaction[];
   heads: LedgerHead[];
   locks: PeriodLock[];
@@ -69,6 +70,7 @@ const CTL =
   'h-8 w-full min-w-0 px-2.5 text-[11px] font-semibold text-[#1b2a4e] bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-brand-500';
 
 export const StatementSheet: React.FC<Props> = ({
+  refreshKey = 0,
   transactions,
   heads,
   locks,
@@ -141,11 +143,16 @@ export const StatementSheet: React.FC<Props> = ({
       .then((summaryResult) => { if (active) setSummaryData(summaryResult); })
       .catch(() => { if (active) setSummaryData(null); });
     return () => { active = false; };
-  }, [range.from, range.to, range.label]);
+  }, [range.from, range.to, range.label, refreshKey]);
+
+  const sheetQueryKey = `${range.from}|${range.to}|${selectedBucket?.kind ?? ''}|${selectedBucket?.head ?? ''}|${drillSearch}|${sortKey}`;
+  const lastSheetQueryRef = useRef('');
 
   useEffect(() => {
     let active = true;
-    setLoadingRows(true);
+    const queryChanged = lastSheetQueryRef.current !== sheetQueryKey;
+    lastSheetQueryRef.current = sheetQueryKey;
+    if (queryChanged) setLoadingRows(true);
     loadTransactions({
       from: range.from,
       to: range.to,
@@ -155,10 +162,10 @@ export const StatementSheet: React.FC<Props> = ({
       search: drillSearch.trim(),
       sort: sortKey,
     }).then((page) => { if (active) setTransactionPage(page); })
-      .catch(() => { if (active) setTransactionPage(null); })
-      .finally(() => { if (active) setLoadingRows(false); });
+      .catch(() => { if (active && queryChanged) setTransactionPage(null); })
+      .finally(() => { if (active && queryChanged) setLoadingRows(false); });
     return () => { active = false; };
-  }, [range.from, range.to, selectedBucket, drillSearch, sortKey]);
+  }, [range.from, range.to, selectedBucket, drillSearch, sortKey, refreshKey]);
 
   const summary = useMemo<PeriodSummaryResponse>(() => summaryData || ({
     from: range.from, to: range.to, label: range.label,

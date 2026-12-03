@@ -144,8 +144,10 @@ router.get('/events', authMiddleware, (req: AuthenticatedRequest, res: Response)
   }
   eventStreams.set(uid, (eventStreams.get(uid) || 0) + 1);
   res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  // Stop reverse proxies (nginx/Render) from buffering the stream, which delays live updates.
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
   const token = req.token || '';

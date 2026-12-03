@@ -130,6 +130,10 @@ export default function App({ currentUser, onLock }: AppProps) {
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [avatars, setAvatars] = useState<Record<string, string>>({});
   const [verification, setVerification] = useState<ChainVerificationResult | null>(null);
+  // Bumped whenever the transaction data changes (a local save, or a change made elsewhere).
+  // Every view that keeps its own filtered/paged copy of the ledger refetches when it changes.
+  const [txVersion, setTxVersion] = useState(0);
+  const txRef = useRef<LedgerTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [maintenance, setMaintenance] = useState<{ on: boolean; since?: number }>({ on: false });
 
@@ -183,11 +187,17 @@ export default function App({ currentUser, onLock }: AppProps) {
 
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-  const refreshTransactions = useCallback(async () => {
+  // Resolves true when the newest transactions differ from what we already had.
+  const refreshTransactions = useCallback(async (): Promise<boolean> => {
     try {
       const d = await loadTransactions({ limit: 50 });
-      setTransactions((prev) => (same(prev, d.items) ? prev : d.items));
-    } catch {   }
+      if (same(txRef.current, d.items)) return false;
+      txRef.current = d.items;
+      setTransactions(d.items);
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
 
   const refreshHeads = useCallback(async () => {
@@ -300,7 +310,8 @@ export default function App({ currentUser, onLock }: AppProps) {
 
   const refreshAll = useCallback(async () => {
     await Promise.all([
-      refreshTransactions(),
+      // Local saves/edits/voids all end up here: always tell the views to refetch, as soon as the list is back.
+      refreshTransactions().then(() => setTxVersion((v) => v + 1)),
       refreshHeads(),
       refreshDepartments(),
       refreshLocks(),
@@ -353,7 +364,10 @@ export default function App({ currentUser, onLock }: AppProps) {
     window.addEventListener('pace-maintenance', onBlocked);
 
     const unsubscribe = subscribeToCloud({
-      transactions: async () => { await Promise.all([refreshTransactions(), refreshEmployeeStats(), refreshFlaggedCount()]); },
+      transactions: async () => {
+        const [changed] = await Promise.all([refreshTransactions(), refreshEmployeeStats(), refreshFlaggedCount()]);
+        if (changed) setTxVersion((v) => v + 1);
+      },
       heads: refreshHeads,
       departments: refreshDepartments,
       locks: refreshLocks,
@@ -471,6 +485,7 @@ export default function App({ currentUser, onLock }: AppProps) {
           <main key={activeView} className="flex-1 min-w-0 page-switch-in">
             {activeView === 'home' && (
               <Dashboard
+                refreshKey={txVersion}
                 loans={loans}
                 verification={verification}
                 userName={user.displayName}
@@ -486,6 +501,7 @@ export default function App({ currentUser, onLock }: AppProps) {
 
             {activeView === 'ledger' && (
               <TransactionsLedger
+                refreshKey={txVersion}
                 transactions={transactions}
                 heads={heads}
                 departments={departments}
@@ -503,6 +519,7 @@ export default function App({ currentUser, onLock }: AppProps) {
 
             {activeView === 'sheet' && (
               <StatementSheet
+                refreshKey={txVersion}
                 transactions={transactions}
                 heads={heads}
                 locks={locks}
@@ -588,6 +605,7 @@ export default function App({ currentUser, onLock }: AppProps) {
 
             {activeView === 'funds' && (
               <FundsTab
+                refreshKey={txVersion}
                 sources={fundSources}
                 transactions={transactions}
                 isAdmin={isAdmin}
@@ -644,6 +662,7 @@ export default function App({ currentUser, onLock }: AppProps) {
       />
 
       <EmployeeProfileModal
+        refreshKey={txVersion}
         employee={profileEmp}
         stat={profileEmp ? employeeStatsMap.get(profileEmp.id) : undefined}
         salaries={salaries}

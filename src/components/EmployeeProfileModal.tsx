@@ -28,6 +28,7 @@ import { PaymentSlipModal } from './PaymentSlipModal';
 import { loadTransactions, type TransactionPage } from '../utils/cloud';
 
 interface Props {
+  refreshKey?: number;
   employee: Employee | null;
   stat?: EmployeeSpendStat;
   salaries: SalaryPayment[];
@@ -41,6 +42,7 @@ interface Props {
 }
 
 export const EmployeeProfileModal: React.FC<Props> = ({
+  refreshKey = 0,
   employee,
   stat,
   salaries,
@@ -67,7 +69,7 @@ export const EmployeeProfileModal: React.FC<Props> = ({
       .catch(() => { if (active) setLinkedTxPage(null); })
       .finally(() => { if (active) setLinkedTxLoading(false); });
     return () => { active = false; };
-  }, [employee?.id]);
+  }, [employee?.id, refreshKey]);
 
   const linkedTx = linkedTxPage?.items || [];
   const loadMoreEmployeeTransactions = async () => {

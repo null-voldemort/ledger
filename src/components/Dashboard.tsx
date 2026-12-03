@@ -30,6 +30,7 @@ import { loadEmployeeSpendStats, loadPeriodSummary, loadTransactions, type Perio
 import { DateRangeButton, dateRangeLabel } from './DateRangeButton';
 
 interface Props {
+  refreshKey?: number;
   loans: EmployeeLoan[];
   verification: ChainVerificationResult | null;
   userName: string;
@@ -122,6 +123,7 @@ const PanelHead: React.FC<{ title: string; icon: React.ElementType; right?: Reac
 );
 
 export const Dashboard: React.FC<Props> = ({
+  refreshKey = 0,
   loans,
   verification,
   userName,
@@ -181,13 +183,10 @@ export const Dashboard: React.FC<Props> = ({
       setEmpStats(statsResult);
       setEditedOrFlagged(flaggedResult.items);
     }).catch(() => {
-      if (!active) return;
-      setSummaryData(null);
-      setEmpStats([]);
-      setEditedOrFlagged([]);
+      // Keep what is on screen if a background refresh fails.
     });
     return () => { active = false; };
-  }, [range.from, range.to, range.label]);
+  }, [range.from, range.to, range.label, refreshKey]);
 
   const summary = useMemo<PeriodSummaryResponse>(() => summaryData || ({
     from: range.from, to: range.to, label: range.label,

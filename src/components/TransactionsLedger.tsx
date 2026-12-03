@@ -24,6 +24,8 @@ import { FilterSelect, type FilterOption } from './FilterSelect';
 import { QuickEntryForm } from './QuickEntryForm';
 
 interface Props {
+  /** Changes whenever the ledger data changes; the visible page is refetched in place. */
+  refreshKey?: number;
   transactions: LedgerTransaction[];
   heads: LedgerHead[];
   departments: DepartmentRecord[];
@@ -187,6 +189,7 @@ const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEdi
 });
 
 export const TransactionsLedger: React.FC<Props> = ({
+  refreshKey = 0,
   transactions,
   heads,
   departments,
@@ -243,19 +246,28 @@ export const TransactionsLedger: React.FC<Props> = ({
     sort: sortKey,
   }), [dates.from, dates.to, kindFilter, headFilter, departmentFilter, methodFilter, auditFilter, deferredSearch, sortKey]);
 
+  const loadedCountRef = useRef(0);
+  loadedCountRef.current = pageData?.items.length ?? 0;
+  const lastQueryRef = useRef<TransactionListQuery | null>(null);
+
   useEffect(() => {
     let active = true;
-    setLoadingRows(true);
-    loadTransactions(pageQuery)
+    // A new filter/sort shows the loading state; a data refresh (refreshKey) swaps rows in quietly
+    // and keeps however many rows were already loaded via "Show more".
+    const queryChanged = lastQueryRef.current !== pageQuery;
+    lastQueryRef.current = pageQuery;
+    if (queryChanged) setLoadingRows(true);
+    const limit = queryChanged ? PAGE_SIZE : Math.min(Math.max(PAGE_SIZE, loadedCountRef.current), 500);
+    loadTransactions({ ...pageQuery, limit })
       .then((page) => { if (active) setPageData(page); })
       .catch((error: any) => {
-        if (!active) return;
+        if (!active || !queryChanged) return;
         setPageData(null);
         onToast(error?.message || 'Could not load transactions');
       })
-      .finally(() => { if (active) setLoadingRows(false); });
+      .finally(() => { if (active && queryChanged) setLoadingRows(false); });
     return () => { active = false; };
-  }, [pageQuery, onToast]);
+  }, [pageQuery, onToast, refreshKey]);
 
   useEffect(() => {
     let active = true;

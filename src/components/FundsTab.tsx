@@ -6,6 +6,7 @@ import { formatBDT } from '../utils/money';
 import { formatShortDate } from '../utils/ledger';
 
 interface Props {
+  refreshKey?: number;
   sources: FundSource[];
   transactions: LedgerTransaction[];
   isAdmin: boolean;
@@ -13,7 +14,7 @@ interface Props {
   onToast: (message: string) => void;
 }
 
-export const FundsTab: React.FC<Props> = ({ sources, transactions, isAdmin, onChanged, onToast }) => {
+export const FundsTab: React.FC<Props> = ({ refreshKey = 0, sources, transactions, isAdmin, onChanged, onToast }) => {
   const [newName, setNewName] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [editingId, setEditingId] = useState('');
@@ -34,7 +35,7 @@ export const FundsTab: React.FC<Props> = ({ sources, transactions, isAdmin, onCh
       .catch(() => { if (active) setHistoryPage(null); })
       .finally(() => { if (active) setHistoryLoading(false); });
     return () => { active = false; };
-  }, [selectedId, transactions]);
+  }, [selectedId, transactions, refreshKey]);
 
   const loadMoreHistory = async () => {
     if (!historyPage?.nextCursor || historyMoreLoading) return;
