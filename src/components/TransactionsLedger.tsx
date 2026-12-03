@@ -83,14 +83,15 @@ interface RowProps {
 /** One table row. Memoized: it only re-renders when its own transaction changes. */
 const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEditTx, onDuplicate: onDuplicateTx, onOpenEmployee }: RowProps) {
   const needsDept = tx.departmentReview || !tx.department?.trim();
+  const isFlagged = tx.status === 'flagged';
   const onOpenTx = onOpen;
   return (
                     <tr
                       key={tx.id}
                       onClick={() => onOpenTx(tx)}
-                      className="cursor-pointer hover:bg-slate-50/90 transition-colors"
+                      className={`cursor-pointer transition-colors ${isFlagged ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-slate-50/90'}`}
                     >
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className={`px-4 py-3 whitespace-nowrap ${isFlagged ? 'shadow-[inset_3px_0_0_0_#e11d48]' : ''}`}>
                         <div className="flex items-center gap-2">
                           {tx.kind === 'income' ? (
                             <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -98,6 +99,14 @@ const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEdi
                             <ArrowUpRight className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                           )}
                           <span className={`font-mono font-bold ${INK}`}>{tx.voucherNo}</span>
+                          {isFlagged && (
+                            <span
+                              title={tx.flagNote || 'Flagged for review'}
+                              className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-bold"
+                            >
+                              <AlertTriangle className="w-3 h-3" /> Flagged
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-400 tabular-nums pl-5">{formatShortDate(tx.txDate)}</div>
                       </td>
