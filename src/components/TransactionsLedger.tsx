@@ -24,9 +24,9 @@ import { FilterSelect, type FilterOption } from './FilterSelect';
 import { QuickEntryForm } from './QuickEntryForm';
 
 interface Props {
-  /** Changes whenever the ledger data changes; the visible page is refetched in place. */
-  refreshKey?: number;
   transactions: LedgerTransaction[];
+  /** Bumped by the parent whenever ledger data changed, so this list re-fetches its own page. */
+  refreshKey?: number;
   heads: LedgerHead[];
   departments: DepartmentRecord[];
   employees: Employee[];
@@ -83,15 +83,14 @@ interface RowProps {
 /** One table row. Memoized: it only re-renders when its own transaction changes. */
 const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEditTx, onDuplicate: onDuplicateTx, onOpenEmployee }: RowProps) {
   const needsDept = tx.departmentReview || !tx.department?.trim();
-  const isFlagged = tx.status === 'flagged';
   const onOpenTx = onOpen;
   return (
                     <tr
                       key={tx.id}
                       onClick={() => onOpenTx(tx)}
-                      className={`cursor-pointer transition-colors ${isFlagged ? 'bg-rose-50/70 hover:bg-rose-50' : 'hover:bg-slate-50/90'}`}
+                      className="cursor-pointer hover:bg-slate-50/90 transition-colors"
                     >
-                      <td className={`px-4 py-3 whitespace-nowrap ${isFlagged ? 'shadow-[inset_3px_0_0_0_#e11d48]' : ''}`}>
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-2">
                           {tx.kind === 'income' ? (
                             <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -99,14 +98,6 @@ const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEdi
                             <ArrowUpRight className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                           )}
                           <span className={`font-mono font-bold ${INK}`}>{tx.voucherNo}</span>
-                          {isFlagged && (
-                            <span
-                              title={tx.flagNote || 'Flagged for review'}
-                              className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-bold"
-                            >
-                              <AlertTriangle className="w-3 h-3" /> Flagged
-                            </span>
-                          )}
                         </div>
                         <div className="text-[11px] text-slate-400 tabular-nums pl-5">{formatShortDate(tx.txDate)}</div>
                       </td>
@@ -198,8 +189,8 @@ const LedgerRow = memo(function LedgerRow({ tx, linkedEmp, onOpen, onEdit: onEdi
 });
 
 export const TransactionsLedger: React.FC<Props> = ({
-  refreshKey = 0,
   transactions,
+  refreshKey = 0,
   heads,
   departments,
   employees,
@@ -255,26 +246,17 @@ export const TransactionsLedger: React.FC<Props> = ({
     sort: sortKey,
   }), [dates.from, dates.to, kindFilter, headFilter, departmentFilter, methodFilter, auditFilter, deferredSearch, sortKey]);
 
-  const loadedCountRef = useRef(0);
-  loadedCountRef.current = pageData?.items.length ?? 0;
-  const lastQueryRef = useRef<TransactionListQuery | null>(null);
-
   useEffect(() => {
     let active = true;
-    // A new filter/sort shows the loading state; a data refresh (refreshKey) swaps rows in quietly
-    // and keeps however many rows were already loaded via "Show more".
-    const queryChanged = lastQueryRef.current !== pageQuery;
-    lastQueryRef.current = pageQuery;
-    if (queryChanged) setLoadingRows(true);
-    const limit = queryChanged ? PAGE_SIZE : Math.min(Math.max(PAGE_SIZE, loadedCountRef.current), 500);
-    loadTransactions({ ...pageQuery, limit })
+    setLoadingRows(true);
+    loadTransactions(pageQuery)
       .then((page) => { if (active) setPageData(page); })
       .catch((error: any) => {
-        if (!active || !queryChanged) return;
+        if (!active) return;
         setPageData(null);
         onToast(error?.message || 'Could not load transactions');
       })
-      .finally(() => { if (active && queryChanged) setLoadingRows(false); });
+      .finally(() => { if (active) setLoadingRows(false); });
     return () => { active = false; };
   }, [pageQuery, onToast, refreshKey]);
 

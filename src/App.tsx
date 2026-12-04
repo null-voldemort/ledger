@@ -130,10 +130,6 @@ export default function App({ currentUser, onLock }: AppProps) {
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [avatars, setAvatars] = useState<Record<string, string>>({});
   const [verification, setVerification] = useState<ChainVerificationResult | null>(null);
-  // Bumped whenever the transaction data changes (a local save, or a change made elsewhere).
-  // Every view that keeps its own filtered/paged copy of the ledger refetches when it changes.
-  const [txVersion, setTxVersion] = useState(0);
-  const txRef = useRef<LedgerTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [maintenance, setMaintenance] = useState<{ on: boolean; since?: number }>({ on: false });
 
@@ -187,18 +183,23 @@ export default function App({ currentUser, onLock }: AppProps) {
 
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-  // Resolves true when the newest transactions differ from what we already had.
-  const refreshTransactions = useCallback(async (): Promise<boolean> => {
+  // The Daily Ledger fetches its own filtered page, so it needs a nudge when ledger data changes.
+  const [ledgerRevision, setLedgerRevision] = useState(0);
+  const bumpLedger = useCallback(() => setLedgerRevision((n) => n + 1), []);
+  const txSignature = useRef('');
+
+  const refreshTransactions = useCallback(async () => {
     try {
       const d = await loadTransactions({ limit: 50 });
-      if (same(txRef.current, d.items)) return false;
-      txRef.current = d.items;
-      setTransactions(d.items);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+      const signature = JSON.stringify([d.totalCount, d.items]);
+      if (signature !== txSignature.current) {
+        const firstLoad = txSignature.current === '';
+        txSignature.current = signature;
+        if (!firstLoad) bumpLedger();
+      }
+      setTransactions((prev) => (same(prev, d.items) ? prev : d.items));
+    } catch {   }
+  }, [bumpLedger]);
 
   const refreshHeads = useCallback(async () => {
     try {
@@ -310,8 +311,7 @@ export default function App({ currentUser, onLock }: AppProps) {
 
   const refreshAll = useCallback(async () => {
     await Promise.all([
-      // Local saves/edits/voids all end up here: always tell the views to refetch, as soon as the list is back.
-      refreshTransactions().then(() => setTxVersion((v) => v + 1)),
+      refreshTransactions(),
       refreshHeads(),
       refreshDepartments(),
       refreshLocks(),
@@ -364,10 +364,7 @@ export default function App({ currentUser, onLock }: AppProps) {
     window.addEventListener('pace-maintenance', onBlocked);
 
     const unsubscribe = subscribeToCloud({
-      transactions: async () => {
-        const [changed] = await Promise.all([refreshTransactions(), refreshEmployeeStats(), refreshFlaggedCount()]);
-        if (changed) setTxVersion((v) => v + 1);
-      },
+      transactions: async () => { await Promise.all([refreshTransactions(), refreshEmployeeStats(), refreshFlaggedCount()]); },
       heads: refreshHeads,
       departments: refreshDepartments,
       locks: refreshLocks,
@@ -485,7 +482,6 @@ export default function App({ currentUser, onLock }: AppProps) {
           <main key={activeView} className="flex-1 min-w-0 page-switch-in">
             {activeView === 'home' && (
               <Dashboard
-                refreshKey={txVersion}
                 loans={loans}
                 verification={verification}
                 userName={user.displayName}
@@ -501,8 +497,8 @@ export default function App({ currentUser, onLock }: AppProps) {
 
             {activeView === 'ledger' && (
               <TransactionsLedger
-                refreshKey={txVersion}
                 transactions={transactions}
+                refreshKey={ledgerRevision}
                 heads={heads}
                 departments={departments}
                 employees={employees}
@@ -512,14 +508,13 @@ export default function App({ currentUser, onLock }: AppProps) {
                 onDuplicateTx={canEdit ? openDuplicateTx : undefined}
                 canEdit={canEdit}
                 onOpenEmployee={(emp) => setProfileEmpId(emp.id)}
-                onQuickSaved={() => void refreshAll()}
+                onQuickSaved={() => { bumpLedger(); void refreshAll(); }}
                 onToast={showToast}
               />
             )}
 
             {activeView === 'sheet' && (
               <StatementSheet
-                refreshKey={txVersion}
                 transactions={transactions}
                 heads={heads}
                 locks={locks}
@@ -605,7 +600,6 @@ export default function App({ currentUser, onLock }: AppProps) {
 
             {activeView === 'funds' && (
               <FundsTab
-                refreshKey={txVersion}
                 sources={fundSources}
                 transactions={transactions}
                 isAdmin={isAdmin}
@@ -646,6 +640,7 @@ export default function App({ currentUser, onLock }: AppProps) {
         isAdmin={isAdmin}
         onSaved={(saved, isEdit) => {
           showToast(isEdit ? `${saved.voucherNo} updated (edit logged)` : `${saved.voucherNo} saved`);
+          bumpLedger();
           void refreshAll();
         }}
       />
@@ -657,12 +652,11 @@ export default function App({ currentUser, onLock }: AppProps) {
         onClose={() => setDetailTxId(null)}
         onEdit={(tx) => openEditTx(tx)}
         onDuplicate={canEdit ? (tx) => openDuplicateTx(tx) : undefined}
-        onChanged={() => void refreshAll()}
+        onChanged={() => { bumpLedger(); void refreshAll(); }}
         onToast={showToast}
       />
 
       <EmployeeProfileModal
-        refreshKey={txVersion}
         employee={profileEmp}
         stat={profileEmp ? employeeStatsMap.get(profileEmp.id) : undefined}
         salaries={salaries}
