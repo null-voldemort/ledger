@@ -1,0 +1,7 @@
+{
+  "name": "Income & Expense - Pace IT",
+  "description": "Pace IT company income, expenses, employee profiles, salary, loans, and daily ledger management.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
