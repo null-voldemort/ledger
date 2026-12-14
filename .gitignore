@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Runtime data and databases
+data/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.wal
+*.shm
+
+# Backups, exports, and uploaded runtime files
+backups/
+*.bak
+*.backup
+*.dump
+*.sql
+*.xlsx
+*.xls
+*.csv
+
+# Secrets and environment configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# Logs and temporary files
+*.log
+logs/
+tmp/
+temp/
+.cache/
+.eslintcache
+*.tmp
+*.temp
+
+# Generated server bundle
+server.js
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editor / IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo

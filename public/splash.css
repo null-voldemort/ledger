@@ -1,0 +1,65 @@
+#splash {
+  position: fixed; inset: 0; z-index: 99999;
+  display: flex; align-items: center; justify-content: center;
+  background: #f8fafc; color: #1e293b;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  opacity: 1; visibility: visible;
+  animation: splash-failsafe 0.01s linear 30s forwards;
+}
+html.dark #splash { background: #0f172a; color: #f8fafc; }
+#splash .sp-box { display: flex; flex-direction: column; align-items: center; gap: 22px; transition: transform .5s ease, opacity .4s ease; }
+#splash .sp-mark { position: relative; width: 118px; height: 118px; display: grid; place-items: center; }
+#splash .sp-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+#splash .sp-track { fill: none; stroke: rgba(52, 91, 54, .14); stroke-width: 3; }
+html.dark #splash .sp-track { stroke: rgba(16, 185, 129, .18); }
+#splash .sp-arc { fill: none; stroke: #345b36; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 90 290; transform-origin: 50% 50%; animation: sp-spin 1.5s cubic-bezier(.5, .1, .5, .9) infinite; }
+html.dark #splash .sp-arc { stroke: #10b981; }
+#splash .sp-logo { height: 72px; width: auto; animation: sp-breathe 2.4s ease-in-out infinite; }
+#splash .sp-name { font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 1; }
+#splash .sp-slogan { margin-top: 7px; font-size: 12px; letter-spacing: .04em; opacity: .65; text-align: center; }
+#splash .sp-bar { position: relative; width: 150px; height: 3px; border-radius: 3px; overflow: hidden; background: rgba(52, 91, 54, .14); }
+html.dark #splash .sp-bar { background: rgba(16, 185, 129, .18); }
+#splash .sp-bar::after { content: ""; position: absolute; top: 0; bottom: 0; width: 45%; border-radius: 3px; background: linear-gradient(90deg, transparent, #10b981, transparent); animation: sp-slide 1.4s ease-in-out infinite; }
+#splash .sp-text { text-align: center; }
+
+#splash.splash-out { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .45s ease, visibility 0s linear .45s; }
+#splash.splash-out .sp-box { transform: scale(1.03); opacity: 0; }
+
+@keyframes sp-spin { to { transform: rotate(360deg); } }
+@keyframes sp-breathe { 0%, 100% { transform: scale(1); opacity: .94; } 50% { transform: scale(1.05); opacity: 1; } }
+@keyframes sp-slide { 0% { left: -45%; } 100% { left: 100%; } }
+@keyframes splash-failsafe { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #splash .sp-arc, #splash .sp-logo, #splash .sp-bar::after { animation-duration: 6s; }
+}
+@media print { #splash { display: none; } }
+html[data-theme="light"] #splash { background: #f5fbf8; color: #171a19; }
+html[data-theme="light"] #splash .sp-arc { stroke: #006c45; }
+html[data-theme="light"] #splash .sp-track { stroke: #006c452e; }
+html[data-theme="light"] #splash .sp-bar { background: #006c452e; }
+html[data-theme="light"] #splash .sp-bar::after { background: #006c45; }
+html[data-theme="cream-blue"] #splash { background: #f6f9fd; color: #151a1f; }
+html[data-theme="cream-blue"] #splash .sp-arc { stroke: #005ba6; }
+html[data-theme="cream-blue"] #splash .sp-track { stroke: #005ba62e; }
+html[data-theme="cream-blue"] #splash .sp-bar { background: #005ba62e; }
+html[data-theme="cream-blue"] #splash .sp-bar::after { background: #005ba6; }
+html[data-theme="dark"] #splash { background: #07090c; color: #f6f9fd; }
+html[data-theme="dark"] #splash .sp-arc { stroke: #6ccea6; }
+html[data-theme="dark"] #splash .sp-track { stroke: #6ccea62e; }
+html[data-theme="dark"] #splash .sp-bar { background: #6ccea62e; }
+html[data-theme="dark"] #splash .sp-bar::after { background: #6ccea6; }
+html[data-theme="midnight-blue"] #splash { background: #030915; color: #f6f9fe; }
+html[data-theme="midnight-blue"] #splash .sp-arc { stroke: #71c1f7; }
+html[data-theme="midnight-blue"] #splash .sp-track { stroke: #71c1f72e; }
+html[data-theme="midnight-blue"] #splash .sp-bar { background: #71c1f72e; }
+html[data-theme="midnight-blue"] #splash .sp-bar::after { background: #71c1f7; }
+html[data-theme="obsidian-amber"] #splash { background: #0b0710; color: #fbf8ff; }
+html[data-theme="obsidian-amber"] #splash .sp-arc { stroke: #c2a7f4; }
+html[data-theme="obsidian-amber"] #splash .sp-track { stroke: #c2a7f42e; }
+html[data-theme="obsidian-amber"] #splash .sp-bar { background: #c2a7f42e; }
+html[data-theme="obsidian-amber"] #splash .sp-bar::after { background: #c2a7f4; }
+html[data-theme="mulberry"] #splash { background: #faf8fa; color: #1d1c1d; }
+html[data-theme="mulberry"] #splash .sp-arc { stroke: #4a154b; }
+html[data-theme="mulberry"] #splash .sp-track { stroke: #4a154b24; }
+html[data-theme="mulberry"] #splash .sp-bar { background: #4a154b24; }
+html[data-theme="mulberry"] #splash .sp-bar::after { background: #4a154b; }
